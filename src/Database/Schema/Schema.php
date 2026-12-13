@@ -14,7 +14,7 @@ use function sort;
 use const SORT_STRING;
 
 /**
- * Creates, changes and drops tables on one connection (MySQL/MariaDB or PostgreSQL). Migrations receive an
+ * Creates, changes and drops tables on one connection (SQLite, MySQL/MariaDB or PostgreSQL). Migrations receive an
  * instance; elsewhere use `new Schema(DB::connection())`.
  */
 final class Schema
@@ -23,7 +23,11 @@ final class Schema
 
     public function __construct(private readonly Database $db)
     {
-        $this->grammar = $db->driverName() === 'pgsql' ? new PostgresSchemaGrammar() : new SchemaGrammar();
+        $this->grammar = match ($db->driverName()) {
+            'pgsql' => new PostgresSchemaGrammar(),
+            'sqlite' => new SqliteSchemaGrammar(),
+            default => new SchemaGrammar(),
+        };
     }
 
     /** @param callable(Blueprint): void $define */
@@ -62,18 +66,28 @@ final class Schema
 
     public function hasTable(string $table): bool
     {
+        if ($this->grammar instanceof SqliteSchemaGrammar) {
+            return $this->db->selectOne("select 1 from main.sqlite_schema where type = 'table' and name = ? collate nocase", [$table]) !== null;
+        }
+
         return $this->db->selectOne('select 1 as found from information_schema.tables where table_schema = ' . $this->grammar->currentSchema() . ' and table_name = ?', [$table]) !== null;
     }
 
     public function hasColumn(string $table, string $column): bool
     {
+        if ($this->grammar instanceof SqliteSchemaGrammar) {
+            return $this->db->selectOne('select 1 from pragma_table_info(?) where name = ? collate nocase', [$table, $column]) !== null;
+        }
+
         return $this->db->selectOne('select 1 as found from information_schema.columns where table_schema = ' . $this->grammar->currentSchema() . ' and table_name = ? and column_name = ?', [$table, $column]) !== null;
     }
 
     /** @return list<string> base tables of the current database, sorted by byte value */
     public function tables(): array
     {
-        $rows = $this->db->select('select table_name as name from information_schema.tables where table_schema = ' . $this->grammar->currentSchema() . " and table_type = 'BASE TABLE'");
+        $rows = $this->grammar instanceof SqliteSchemaGrammar
+            ? $this->db->select("select name from main.sqlite_schema where type = 'table' and name not glob 'sqlite_*'")
+            : $this->db->select('select table_name as name from information_schema.tables where table_schema = ' . $this->grammar->currentSchema() . " and table_type = 'BASE TABLE'");
 
         $tables = array_values(array_map(static fn(array $row): string => is_string($row['name'] ?? null) ? $row['name'] : '', $rows));
         sort($tables, SORT_STRING);
@@ -94,11 +108,20 @@ final class Schema
         // One connection: MySQL's FOREIGN_KEY_CHECKS is a session setting.
         $connection = $this->db->acquire();
         try {
+            if ($this->grammar instanceof SqliteSchemaGrammar) {
+                $connection->execute('PRAGMA foreign_keys = OFF');
+            }
             foreach ($this->grammar->compileDropAll($tables) as $sql) {
                 $connection->execute($sql);
             }
         } finally {
-            $connection->release();
+            try {
+                if ($this->grammar instanceof SqliteSchemaGrammar) {
+                    $connection->execute('PRAGMA foreign_keys = ON');
+                }
+            } finally {
+                $connection->release();
+            }
             $this->db->flushCache(...$tables);
         }
     }

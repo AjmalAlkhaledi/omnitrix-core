@@ -39,7 +39,7 @@ abstract class MigrationCommand extends Command
     protected function withMigrator(OutputInterface $output, callable $body): mixed
     {
         $database = $this->app()->config()['database'] ?? null;
-        if (!is_array($database) || $database === []) {
+        if (!is_array($database)) {
             throw new LogicException("No 'database' configuration found (config/database.php)");
         }
 

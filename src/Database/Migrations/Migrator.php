@@ -29,7 +29,7 @@ use function sort;
  * `migrations` table of the default connection. A rollback reverts the most recent batch.
  *
  * MySQL and MariaDB commit DDL statements implicitly, so a migration that fails halfway leaves
- * the statements it already ran in place; keep each migration small. On PostgreSQL each
+ * the statements it already ran in place; keep each migration small. On SQLite and PostgreSQL each
  * migration and its record run in one transaction.
  */
 final class Migrator
@@ -226,7 +226,7 @@ final class Migrator
             $direction === 'up' ? $migration->up($schema) : $migration->down($schema);
             $record();
         };
-        if ($db->driverName() === 'pgsql' && $db === $this->repository()) {
+        if (in_array($db->driverName(), ['pgsql', 'sqlite'], true) && $db === $this->repository()) {
             $db->transaction($run);
         } else {
             $run();

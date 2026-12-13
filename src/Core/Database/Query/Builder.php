@@ -8,6 +8,7 @@ use Closure;
 use InvalidArgumentException;
 use Omnitrix\Core\Database\Cache\Mutation;
 use Omnitrix\Core\Database\Contracts\GrammarInterface;
+use Omnitrix\Core\Database\Driver\SQLite\SqliteLimitedWrite;
 
 use function array_fill;
 use function array_key_first;
@@ -354,6 +355,9 @@ final class Builder
         }
         $sql .= $this->grammar->compileLimitOffset($this->limit, $this->offset);
         if ($this->lockForUpdate) {
+            if ($this->grammar->dialect() === 'sqlite') {
+                throw new InvalidArgumentException('SQLite does not support SELECT FOR UPDATE');
+            }
             $sql .= ' for update';
         }
 
@@ -588,8 +592,12 @@ final class Builder
             }
         }
         $head = 'update ' . $this->grammar->wrapTable($this->table()) . ' set ' . implode(', ', $sets);
-        $sql = $head . $this->limitedWhere();
         $allBindings = array_merge($bindings, $this->bindings['where']);
+        $bounded = $this->sqliteLimitedWrite($head, $allBindings);
+        if ($bounded !== null) {
+            return $bounded;
+        }
+        $sql = $head . $this->limitedWhere();
         if ($this->executor instanceof CacheAwareExecutorInterface) {
             return $this->executor->mutate(new Mutation(
                 $this->table(),
@@ -607,6 +615,21 @@ final class Builder
         return $this->executor->execute($sql, $allBindings);
     }
 
+    /** @param list<mixed> $bindings */
+    private function sqliteLimitedWrite(string $head, array $bindings): ?int
+    {
+        if ($this->limit === null || $this->grammar->dialect() !== 'sqlite') {
+            return null;
+        }
+        $selection = $this->compileWheres();
+        if ($this->orders !== []) {
+            $selection .= ' order by ' . implode(', ', array_map(fn(array $o): string => $this->wrapColumn($o['column']) . ' ' . $o['direction'], $this->orders));
+        }
+        $selection .= $this->grammar->compileLimitOffset($this->limit, $this->offset);
+
+        return SqliteLimitedWrite::execute($this->executor, $this->grammar->wrapTable($this->table()), $head, $selection, $bindings);
+    }
+
     /**
      * WHERE clause of an UPDATE/DELETE with its ORDER BY and LIMIT. Dialects without limited writes
      * (PostgreSQL) restrict the statement to the rows the same ordered, limited SELECT finds
@@ -616,7 +639,7 @@ final class Builder
     {
         $order = $orders && $this->orders !== [] ? ' order by ' . implode(', ', array_map(fn(array $o): string => $this->wrapColumn($o['column']) . ' ' . $o['direction'], $this->orders)) : '';
         $limit = $this->limit !== null ? ' limit ' . $this->limit : '';
-        if ($order === '' && $limit === '') {
+        if ($this->grammar->dialect() === 'sqlite' || ($order === '' && $limit === '')) {
             return $this->compileWheres();
         }
         if ($this->grammar->supportsLimitedWrites()) {
@@ -647,6 +670,10 @@ final class Builder
             throw new InvalidArgumentException('delete() without where(): use truncate or whereRaw("1 = 1") explicitly');
         }
         $head = 'delete from ' . $this->grammar->wrapTable($this->table());
+        $bounded = $this->sqliteLimitedWrite($head, $this->bindings['where']);
+        if ($bounded !== null) {
+            return $bounded;
+        }
         $sql = $head . $this->limitedWhere(orders: false);
         if ($this->executor instanceof CacheAwareExecutorInterface) {
             return $this->executor->mutate(new Mutation(

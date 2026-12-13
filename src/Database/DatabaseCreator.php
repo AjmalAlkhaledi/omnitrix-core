@@ -65,6 +65,11 @@ final class DatabaseCreator
     public function create(): void
     {
         $c = $this->config;
+        if ($c->driver === 'sqlite') {
+            (new \Omnitrix\Core\Database\Driver\SQLite\SqliteDriver())->connect($c)->close();
+
+            return;
+        }
         if ($c->driver === 'pgsql') {
             // Connect to the maintenance database; CREATE DATABASE has no IF NOT EXISTS here.
             $pdo = new PDO(sprintf('pgsql:host=%s;port=%d;dbname=postgres;connect_timeout=5', $c->unixSocket ?? $c->host, $c->port), $c->username, $c->password, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
@@ -88,7 +93,7 @@ final class DatabaseCreator
     /** @param array<string, mixed> $section */
     private static function resolve(array $section, ?string $connection): DatabaseConfig
     {
-        $named = !isset($section['driver']) && !isset($section['database']) && $section !== [] && is_array($section[array_key_first($section) ?? ''] ?? null);
+        $named = DatabaseConfig::isNamedMap($section);
         if (!$named) {
             return DatabaseConfig::fromArray($section, 'default');
         }

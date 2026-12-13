@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.5.0-beta] - 2026-12-13
+
+- SQLite driver, query/schema support and transactional migrations. SQLite is now the default for an empty database configuration. Existing driverless database names or server settings require an explicit driver.
+- Bounded SQLite updates and deletes select a verified row identity. This includes composite primary keys; if rows cannot be distinguished safely the write is rejected.
+
 ## [0.4.0] - 2026-11-23
 
 Upgrade notes from 0.3: see Reference → Versioning and upgrades in the documentation.

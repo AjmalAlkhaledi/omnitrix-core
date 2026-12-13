@@ -20,7 +20,7 @@ interface GrammarInterface
 
     public function supportsReturning(): bool;
 
-    /** Dialect name: `mysql` (MySQL, MariaDB) or `pgsql`. */
+    /** Dialect name: `sqlite`, `mysql` (MySQL, MariaDB) or `pgsql`. */
     public function dialect(): string;
 
     /** Whether UPDATE and DELETE accept ORDER BY and LIMIT (MySQL); otherwise the builder limits by row id. */

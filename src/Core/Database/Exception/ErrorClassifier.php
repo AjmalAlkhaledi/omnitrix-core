@@ -56,6 +56,8 @@ final class ErrorClassifier
             $sqlState === '57014' => new QueryTimeoutException($described, $sql, $sqlState, $driverCode, count($bindings), $e),
             $sqlState === '23505' => new UniqueConstraintViolationException($described, $sql, $sqlState, $driverCode, count($bindings), $e),
             in_array($sqlState, ['23502', '23503', '23514', '23P01'], true) => new ConstraintViolationException($described, $sql, $sqlState, $driverCode, count($bindings), $e),
+            $sqlState === '23000' && $driverCode === 19 && str_starts_with($message, 'UNIQUE constraint failed:') => new UniqueConstraintViolationException($described, $sql, $sqlState, $driverCode, count($bindings), $e),
+            $sqlState === 'HY000' && in_array($driverCode, [5, 6], true) => new LockWaitTimeoutException($described, $sql, $sqlState, $driverCode, count($bindings), $e),
             $driverCode === 1213 => new DeadlockException($described, $sql, $sqlState, $driverCode, count($bindings), $e),
             $driverCode === 1205 => new LockWaitTimeoutException($described, $sql, $sqlState, $driverCode, count($bindings), $e),
             in_array($driverCode, [1969, 3024, 1317], true) => new QueryTimeoutException($described, $sql, $sqlState, $driverCode, count($bindings), $e),

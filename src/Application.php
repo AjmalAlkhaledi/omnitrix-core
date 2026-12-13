@@ -165,7 +165,7 @@ final class Application
         }
         $this->debug = $debug;
         $database = $config['database'] ?? null;
-        if (is_array($database) && $database !== []) {
+        if (is_array($database)) {
             /** @var array<string, mixed> $database */
             DatabaseManager::validate($database, isset($config['redis']));
         }
@@ -799,7 +799,7 @@ final class Application
         }
 
         $database = $config['database'] ?? null;
-        if (is_array($database) && $database !== []) {
+        if (is_array($database)) {
             /** @var array<string, mixed> $database */
             $manager = new DatabaseManager($database, $this->runtime->logger(), $redisClient);
             $container->instance(DatabaseManager::class, $manager);

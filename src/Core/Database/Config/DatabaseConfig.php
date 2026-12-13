@@ -7,6 +7,7 @@ namespace Omnitrix\Core\Database\Config;
 use Omnitrix\Core\Database\Cache\CacheConfig;
 use Omnitrix\Core\Runtime\Config\InvalidConfigurationException;
 
+use function array_key_exists;
 use function array_keys;
 use function implode;
 use function in_array;
@@ -46,6 +47,14 @@ final readonly class DatabaseConfig
         public string $schema = 'public',
     ) {}
 
+    /** A pool/cache/options array is a single connection option, not a named database.
+     * @param array<string, mixed> $config
+     */
+    public static function isNamedMap(array $config): bool
+    {
+        return $config !== [] && array_intersect(array_keys($config), self::KNOWN) === [] && is_array(reset($config));
+    }
+
     /**
      * @param array<string, mixed> $config
      *
@@ -59,15 +68,22 @@ final readonly class DatabaseConfig
                 throw InvalidConfigurationException::at("{$path}.{$key}", 'unknown option; known options are ' . implode(', ', self::KNOWN));
             }
         }
-        $driver = self::str($config, 'driver', 'mysql', $path);
+        if (!isset($config['driver']) && array_intersect(array_keys($config), ['database', 'host', 'port', 'username', 'password', 'unix_socket', 'charset', 'collation', 'timezone', 'schema', 'strict', 'options']) !== []) {
+            throw InvalidConfigurationException::at("{$path}.driver", 'set the driver explicitly for an existing connection (mysql, mariadb, pgsql or sqlite); no database has been opened');
+        }
+        if (array_key_exists('driver', $config) && $config['driver'] === null) {
+            throw InvalidConfigurationException::at("{$path}.driver", 'expected a driver name');
+        }
+        $driver = self::str($config, 'driver', 'sqlite', $path);
         if (in_array($driver, ['postgres', 'postgresql'], true)) {
             $driver = 'pgsql';
         }
-        if (!in_array($driver, ['mysql', 'mariadb', 'pgsql'], true)) {
-            throw InvalidConfigurationException::at("{$path}.driver", "unsupported driver '{$driver}' (mysql, mariadb, pgsql)");
+        if (!in_array($driver, ['mysql', 'mariadb', 'pgsql', 'sqlite'], true)) {
+            throw InvalidConfigurationException::at("{$path}.driver", "unsupported driver '{$driver}' (mysql, mariadb, pgsql, sqlite)");
         }
         $postgres = $driver === 'pgsql';
-        $database = self::str($config, 'database', '', $path);
+        $sqlite = $driver === 'sqlite';
+        $database = self::str($config, 'database', $sqlite ? 'database/database.sqlite' : '', $path);
         if ($database === '') {
             throw InvalidConfigurationException::at("{$path}.database", 'database name is required');
         }
@@ -81,17 +97,29 @@ final readonly class DatabaseConfig
             }
         }
         /** @var array<string, mixed> $poolRaw */
+        $memory = $sqlite && $database === ':memory:';
         $pool = new PoolConfig(
             min: self::int($poolRaw, 'min', 1, 0, 1000, "{$path}.pool"),
-            max: self::int($poolRaw, 'max', 10, 1, 1000, "{$path}.pool"),
+            max: self::int($poolRaw, 'max', $sqlite ? 1 : 10, 1, 1000, "{$path}.pool"),
             acquireTimeout: self::float($poolRaw, 'acquire_timeout', 5.0, 0.001, 3600.0, "{$path}.pool"),
             idleTimeout: self::float($poolRaw, 'idle_timeout', 300.0, 0.0, 86400.0, "{$path}.pool"),
-            maxLifetime: self::float($poolRaw, 'max_lifetime', 1800.0, 0.0, 86400.0, "{$path}.pool"),
+            maxLifetime: self::float($poolRaw, 'max_lifetime', $memory ? 0.0 : 1800.0, 0.0, 86400.0, "{$path}.pool"),
             validationInterval: self::float($poolRaw, 'validation_interval', 30.0, 0.0, 86400.0, "{$path}.pool"),
             evictionInterval: self::float($poolRaw, 'eviction_interval', 10.0, 0.1, 3600.0, "{$path}.pool"),
         );
         if ($pool->min > $pool->max) {
             throw InvalidConfigurationException::at("{$path}.pool.min", 'must be <= pool.max');
+        }
+        if ($memory && ($pool->max !== 1 || $pool->min !== 1 || $pool->maxLifetime !== 0.0)) {
+            throw InvalidConfigurationException::at("{$path}.pool", 'SQLite :memory: requires min=max=1 and max_lifetime=0; use a file to share data across workers');
+        }
+        $cache = CacheConfig::fromArray($config['cache'] ?? null, $name);
+        if ($sqlite && $cache->enabled) {
+            throw InvalidConfigurationException::at("{$path}.cache", 'the database row/query cache does not support SQLite');
+        }
+        $statementTimeout = self::float($config, 'statement_timeout', $sqlite ? 0.0 : 30.0, 0.0, 86400.0, $path);
+        if ($sqlite && $statementTimeout > 0) {
+            throw InvalidConfigurationException::at("{$path}.statement_timeout", 'SQLite does not support server-side statement timeouts; set it to 0');
         }
         $options = $config['options'] ?? [];
         if (!is_array($options)) {
@@ -125,10 +153,10 @@ final readonly class DatabaseConfig
             timezone: is_string($timezone) ? $timezone : null,
             options: $typedOptions,
             connectTimeout: self::float($config, 'connect_timeout', 3.0, 0.1, 300.0, $path),
-            statementTimeout: self::float($config, 'statement_timeout', 30.0, 0.0, 86400.0, $path),
+            statementTimeout: $statementTimeout,
             strict: self::bool($config, 'strict', true, $path),
             pool: $pool,
-            cache: CacheConfig::fromArray($config['cache'] ?? null, $name),
+            cache: $cache,
             schema: self::str($config, 'schema', 'public', $path),
         );
     }

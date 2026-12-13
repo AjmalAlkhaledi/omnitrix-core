@@ -115,8 +115,7 @@ final class Database implements CacheAwareExecutorInterface
         return $mutation->kind === Mutation::INSERT_GET_ID ? $this->insert($mutation->sql, $mutation->bindings) : $this->execute($mutation->sql, $mutation->bindings);
     }
 
-    /** Whether the primary-key row cache is enabled for this connection. */
-    /** Driver of the connection: `mysql` (MySQL, MariaDB) or `pgsql`. */
+    /** Driver of the connection: sqlite, mysql (including MariaDB), or pgsql. */
     public function driverName(): string
     {
         return $this->driver->name();

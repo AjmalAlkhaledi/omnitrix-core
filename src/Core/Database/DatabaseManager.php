@@ -8,6 +8,7 @@ use Omnitrix\Core\Database\Config\DatabaseConfig;
 use Omnitrix\Core\Database\Contracts\DriverInterface;
 use Omnitrix\Core\Database\Driver\MySQL\MySqlDriver;
 use Omnitrix\Core\Database\Driver\PostgreSQL\PgSqlDriver;
+use Omnitrix\Core\Database\Driver\SQLite\SqliteDriver;
 use Omnitrix\Core\Database\Exception\DatabaseException;
 use Omnitrix\Core\Database\Query\Builder;
 use Omnitrix\Core\Redis\RedisClient;
@@ -48,6 +49,7 @@ final class DatabaseManager
         $this->drivers['mysql'] = new MySqlDriver();
         $this->drivers['mariadb'] = $this->drivers['mysql'];
         $this->drivers['pgsql'] = new PgSqlDriver();
+        $this->drivers['sqlite'] = new SqliteDriver();
     }
 
     /**
@@ -63,7 +65,7 @@ final class DatabaseManager
     public static function validate(array $section, bool $redisAvailable): array
     {
         $configs = [];
-        $named = $section !== [] && is_array($section[array_key_first($section) ?? ''] ?? null) && !isset($section['driver']) && !isset($section['database']);
+        $named = DatabaseConfig::isNamedMap($section);
         if ($named) {
             foreach ($section as $name => $config) {
                 if (!is_string($name) || !is_array($config)) {
