@@ -7,6 +7,8 @@ namespace Omnitrix\Tests\Integration\Database;
 use InvalidArgumentException;
 use Omnitrix\Application;
 use Omnitrix\Core\Database\Driver\SQLite\SqliteDriver;
+use Omnitrix\Core\Database\Exception\ConstraintViolationException;
+use Omnitrix\Core\Database\Pool\PooledConnection;
 use Omnitrix\Database\Migrations\Migrator;
 use Omnitrix\Database\Schema\Schema;
 use Omnitrix\Facades\DB;
@@ -33,6 +35,26 @@ final class SqliteDatabaseTest extends TestCase
             } catch (\Omnitrix\Core\Database\Exception\UniqueConstraintViolationException) {
                 self::assertSame(1, $db->table('items')->count());
             }
+        });
+    }
+
+    public function testValidInsertOnSameConnectionAfterForeignKeyViolation(): void
+    {
+        Application::create(['database' => ['driver' => 'sqlite', 'database' => ':memory:']])->withServices(static function (): void {
+            DB::connection()->transaction(static function (PooledConnection $connection): void {
+                $connection->execute('CREATE TABLE parents (id INTEGER PRIMARY KEY)');
+                $connection->execute('CREATE TABLE children (parent_id INTEGER REFERENCES parents(id))');
+                $connection->execute('INSERT INTO parents (id) VALUES (1)');
+                $insert = 'INSERT INTO children (parent_id) VALUES (?)';
+                try {
+                    $connection->execute($insert, [2]);
+                    self::fail('Expected a foreign key violation');
+                } catch (ConstraintViolationException) {
+                    self::assertSame([], $connection->select('SELECT parent_id FROM children'));
+                }
+                self::assertSame(1, $connection->execute($insert, [1]));
+                self::assertSame([['parent_id' => 1]], $connection->select('SELECT parent_id FROM children'));
+            });
         });
     }
 

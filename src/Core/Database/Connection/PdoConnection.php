@@ -254,6 +254,8 @@ final class PdoConnection implements ConnectionInterface
 
             return $statement;
         } catch (PDOException $e) {
+            // SQLite may leave a failed statement unusable even when the connection is healthy.
+            unset($this->statements[$sql]);
             throw $this->translate($e, $sql, $bindings);
         }
     }

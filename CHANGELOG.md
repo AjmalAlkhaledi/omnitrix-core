@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.5.0-beta.2] - 2026-12-13
+
+- Discard a cached PDO statement when it fails. On SQLite, a valid insert after a foreign-key
+  violation can now reuse the same SQL on the same connection and in the same transaction,
+  without failing with `SQLITE_MISUSE` (21). The original constraint error is still reported.
+
 ## [0.5.0-beta] - 2026-12-13
 
 - SQLite driver, query/schema support and transactional migrations. SQLite is now the default for an empty database configuration. Existing driverless database names or server settings require an explicit driver.
