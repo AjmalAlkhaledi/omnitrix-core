@@ -6,6 +6,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+- SQLite is the default for new database configurations and supports migrations, transactions,
+  and limited writes using a verified row identity, including composite primary keys.
+- **Upgrading from 0.4:** set the driver explicitly for existing connections. Omnitrix does
+  not convert existing data or silently interpret a server database name as a SQLite file.
+- Failed PDO statements are evicted from the connection's cache so the same SQL can run
+  successfully after a constraint error. No runtime changes since `0.5.0-beta.2`.
+
 ## [0.5.0-beta.2] - 2026-12-13
 
 - Discard a cached PDO statement when it fails. On SQLite, a valid insert after a foreign-key
